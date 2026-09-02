@@ -49,7 +49,6 @@ struct Library * SocketBase;
 // the message port of the debugger.
 struct MsgPort * dport;
 struct PcMessage msg;
-LONG trap;
 
 // the loaded segments, if any
 static BPTR seglist;
@@ -369,7 +368,7 @@ void rungdb(int sockfd, char const * prg) {
 				if (ok) {
 					// try to insert a break point at pc
 					disableBreakpoints();
-					addBreakpoint(pc, 1, 0);
+					addBreakpoint((UWORD *) pc, 1, 0);
 					enableBreakpoints();
 
 					Permit();
@@ -859,6 +858,16 @@ void load(char const * progname, char const * clargs) {
 	msg.msg.mn_Length = sizeof(struct PcMessage);
 	reginfo.pc = (UWORD *) codeseg;
 
+	// PROGDIR: of the new process defaults to bgdbserver's own home
+	// directory; give it the directory the program was loaded from, as
+	// the shell would, so "PROGDIR:Libs/foo.library" and friends resolve.
+	char homepath[256];
+	strncpy(homepath, progname, sizeof(homepath) - 1);
+	homepath[sizeof(homepath) - 1] = 0;
+	*PathPart((STRPTR)homepath) = 0;
+	BPTR homedir = Lock((STRPTR)homepath, SHARED_LOCK);
+	dprintf("homedir %s -> %lx\n", homepath, homedir);
+
 	BPTR stdio = Open((UBYTE* )"*", MODE_READWRITE);
 	dprintf("con %lx\n", stdio);
 	theProc = CreateNewProcTags(NP_Entry, (ULONG )startProc,
@@ -869,8 +878,12 @@ void load(char const * progname, char const * clargs) {
 			NP_StackSize, 100000,
 			NP_Cli, 1,
 			NP_Name, (ULONG )progname,
+			NP_HomeDir, (ULONG )homedir,
 			TAG_END);
 	dprintf("proc = %08lx\n", theProc);
+	// the process owns the lock from here on; only free it if it was not created
+	if (!theProc && homedir)
+		UnLock(homedir);
 }
 
 /**
