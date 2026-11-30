@@ -461,14 +461,15 @@ void rungdb(int sockfd, char const * prg) {
 		}
 
 		if (startswith(cmd, "qOffsets")) {
+			// Load addresses go in the "Seg" form of the reply;
+			// "Text=;Data=;Bss=" are offsets from the linked addresses.
 			if (bssseg)
-				sprintf(buffer, "Text=%08x;Data=%08x;Bss=%08x", codeseg, dataseg,
-						bssseg);
+				sprintf(buffer, "TextSeg=%08x;DataSeg=%08x;BssSeg=%08x", codeseg,
+						dataseg, bssseg);
 			else if (dataseg)
-				sprintf(buffer, "Text=%08x;Data=%08x;Bss=%08x", codeseg, dataseg,
-						dataseg);
+				sprintf(buffer, "TextSeg=%08x;DataSeg=%08x", codeseg, dataseg);
 			else
-				sprintf(buffer, "Text=%08x;Data=%08x;Bss=%08x", codeseg, 0, 0);
+				sprintf(buffer, "TextSeg=%08x", codeseg);
 
 			reply(sockfd, buffer);
 			continue;
