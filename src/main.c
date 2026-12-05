@@ -58,6 +58,9 @@ static char * bssseg;
 
 static struct Process * theProc;
 
+// gdb ended the program, which then has no return code of its own
+static BOOL killed;
+
 // the program waits in park() for a command
 static BOOL stopped;
 
@@ -297,6 +300,7 @@ void messageSlave(enum action myaction) {
  * which unloads it and receives its exit message.
  */
 static void killProgram(void) {
+	killed = TRUE;
 	reginfo.pc = (UWORD *)programExit;
 	messageSlave(CONTINUE);
 	WaitPort(dport);
@@ -347,7 +351,12 @@ void rungdb(int sockfd, char const * prg) {
 						// is in endProc -> unload seglist
 						messageSlave(PARK);
 						unload();
-						reply(sockfd, "X09");
+						if (killed) {
+							reply(sockfd, "X09");
+						} else {
+							sprintf(buffer, "W%02lx", returnCode & 0xff);
+							reply(sockfd, buffer);
+						}
 						break;
 					}
 				}
@@ -592,6 +601,7 @@ void rungdb(int sockfd, char const * prg) {
 		}
 
 		if (startswith(cmd, "vKill")) {
+			killed = TRUE;
 			reginfo.pc = (UWORD *)programExit;
 			messageSlave(CONTINUE);
 			continue;
