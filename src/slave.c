@@ -43,6 +43,37 @@ struct RegInfo reginfo;
 ULONG startSp;
 ULONG upperSp;
 
+// what DOS entered the process with, to return to it when the program ends
+ULONG entrySp;
+ULONG entryRegs[11];
+LONG returnCode;
+static BSTR oldCommandName;
+
+/**
+ * The process's entry point: remember DOS's stack pointer and its registers,
+ * then start the program in startProc().
+ *
+ * The program's return, and a kill, go to programExit, which goes back to
+ * that stack, cleans up in endProc() and returns to DOS with the program's
+ * return code, so that DOS frees the process and what it was created with.
+ */
+__asm(
+	"	.text\n"
+	"	.globl	_processEntry\n"
+	"_processEntry:\n"
+	"	movem.l	d2-d7/a2-a6,_entryRegs\n"
+	"	move.l	sp,_entrySp\n"
+	"	jra	_startProc\n"
+	"\n"
+	"	.globl	_programExit\n"
+	"_programExit:\n"
+	"	move.l	d0,_returnCode\n"
+	"	move.l	_entrySp,sp\n"
+	"	jsr	_endProc\n"
+	"	movem.l	_entryRegs,d2-d7/a2-a6\n"
+	"	move.l	_returnCode,d0\n"
+	"	rts\n");
+
 UWORD insn[2] =  {
 		0x4e40,
 		0x4e75 // rts
@@ -91,23 +122,30 @@ __regargs void startProc(int cmdlen, void * cmdline) {
 	startSp = reginfo.usp;
 	upperSp = (ULONG)process->pr_Task.tc_SPUpper;
 
-	// patch programname
+	// patch programname, until endProc() gives DOS back its own buffer
 	prgName[0] = strlen(process->pr_Task.tc_Node.ln_Name);
 	strncpy(&prgName[1], process->pr_Task.tc_Node.ln_Name, prgName[0]);
 	struct CommandLineInterface * cli = (struct CommandLineInterface *)BADDR(process->pr_CLI);
+	oldCommandName = cli->cli_CommandName;
 	cli->cli_CommandName = MKBADDR(prgName);
 
 	reginfo.regs[0] = cmdlen;
 	reginfo.regs[8] = (int)cmdline;
-	*(void (**)(void))reginfo.usp = endProc;
+	*(void (**)(void))reginfo.usp = programExit;
 
 	park();
 }
 
 /**
  * Some cleanup.
+ *
+ * Under Forbid(), which lasts until the process is gone: bgdbserver may exit
+ * and unload this code as soon as it has replied, but it cannot run before
+ * the process has left it.
  */
 void endProc(void) {
+	Forbid();
+
 	// signal termination to debugger
 	reginfo.pc = 0;
 	FreeTrap(trap - 0x20);
@@ -116,10 +154,14 @@ void endProc(void) {
 	WaitPort(replyport);
 	GetMsg(replyport);
 
-	// cleanup and exit
+	// cleanup, and back to the caller to exit
 	DeleteMsgPort(replyport);
 
-	RemTask(0);
+	if (oldCommandName) {
+		struct Process * process = (struct Process *)FindTask(0);
+		struct CommandLineInterface * cli = (struct CommandLineInterface *)BADDR(process->pr_CLI);
+		cli->cli_CommandName = oldCommandName;
+	}
 }
 
 /**
@@ -143,7 +185,7 @@ struct RegInfo savedregs;
 
 /**
  * The handler is used to
- * - interrupt the debugged program -> call park() or endProc()
+ * - interrupt the debugged program -> call park() or programExit
  * - continue the debugged program -> continue at given pc or last pc
  */
 __attribute__((__noinline__)) __regargs void debughandler(unsigned trapcode, UWORD ** pc) {
@@ -166,7 +208,7 @@ __attribute__((__noinline__)) __regargs void debughandler(unsigned trapcode, UWO
 		reginfo = savedregs;
 
 		if (reginfo.usp > startSp && reginfo.usp < upperSp)
-			*pc = (UWORD *)endProc;
+			*pc = (UWORD *)programExit;
 		else
 			*pc = (UWORD *)park;
 	}

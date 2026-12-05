@@ -58,6 +58,12 @@ static char * bssseg;
 
 static struct Process * theProc;
 
+// gdb ended the program, which then has no return code of its own
+static BOOL killed;
+
+// the program waits in park() for a command
+static BOOL stopped;
+
 #define E_EOS 1
 #define E_BUFFER_TO_SMALL 2
 
@@ -283,7 +289,24 @@ UWORD * findPC(APTR in) {
 void messageSlave(enum action myaction) {
 	newpc = reginfo.pc;
 	action = myaction;
+	stopped = FALSE;
 	ReplyMsg(&msg.msg);
+}
+
+/**
+ * End the stopped program, and wait until it has ended.
+ *
+ * Also used when gdb detaches or exits: the program cannot continue without bgdbserver,
+ * which unloads it and receives its exit message.
+ */
+static void killProgram(void) {
+	killed = TRUE;
+	reginfo.pc = (UWORD *)programExit;
+	messageSlave(CONTINUE);
+	WaitPort(dport);
+	GetMsg(dport);
+	messageSlave(PARK);
+	unload();
 }
 
 void rungdb(int sockfd, char const * prg) {
@@ -302,8 +325,11 @@ void rungdb(int sockfd, char const * prg) {
 
 //		dprintf("signaled %lx\n", signaled);
 
-		if (signales & SIGBREAKF_CTRL_C)
+		if (signales & SIGBREAKF_CTRL_C) {
+			if (stopped)
+				killProgram();
 			break;
+		}
 
 		// is there a message from the debugged process?
 		if (signales & portMask) {
@@ -318,13 +344,19 @@ void rungdb(int sockfd, char const * prg) {
 
 					// still running
 					if (reginfo.pc) {
+						stopped = TRUE;
 						sprintf(buffer, "T051:%08x;", reginfo.pc);
 						reply(sockfd, buffer);
 					} else {
 						// is in endProc -> unload seglist
 						messageSlave(PARK);
 						unload();
-						reply(sockfd, "X09");
+						if (killed) {
+							reply(sockfd, "X09");
+						} else {
+							sprintf(buffer, "W%02lx", returnCode & 0xff);
+							reply(sockfd, buffer);
+						}
 						break;
 					}
 				}
@@ -336,8 +368,12 @@ void rungdb(int sockfd, char const * prg) {
 
 //		dprintf("reading\n");
 		int n = readcmd(sockfd);
-		if (n <= 0)
+		if (n <= 0) {
+			// gdb exited, or the connection broke
+			if (stopped)
+				killProgram();
 			break;
+		}
 
 		dprintf("-->%s<--\n", buffer);
 
@@ -565,9 +601,25 @@ void rungdb(int sockfd, char const * prg) {
 		}
 
 		if (startswith(cmd, "vKill")) {
-			reginfo.pc = (UWORD *)endProc;
+			killed = TRUE;
+			reginfo.pc = (UWORD *)programExit;
 			messageSlave(CONTINUE);
 			continue;
+		}
+
+		// gdb's kill outside extended-remote mode: it expects no reply
+		// and closes the connection
+		if (strcmp(cmd, "k") == 0) {
+			killProgram();
+			break;
+		}
+
+		// detach, also what gdb's quit sends
+		if (startswith(cmd, "D")) {
+			reply(sockfd, "OK");
+			if (stopped)
+				killProgram();
+			break;
 		}
 
 		// step
@@ -871,9 +923,12 @@ void load(char const * progname, char const * clargs) {
 
 	BPTR stdio = Open((UBYTE* )"*", MODE_READWRITE);
 	dprintf("con %lx\n", stdio);
-	theProc = CreateNewProcTags(NP_Entry, (ULONG )startProc,
+	// one handle for both: DOS closes it once, as the input, when the
+	// process exits
+	theProc = CreateNewProcTags(NP_Entry, (ULONG )processEntry,
 			NP_Input, (ULONG)stdio,
 			NP_Output, (ULONG )stdio,
+			NP_CloseOutput, FALSE,
 			NP_Arguments, (ULONG)clargs,
 			NP_FreeSeglist, 0,
 			NP_StackSize, 100000,

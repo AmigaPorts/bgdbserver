@@ -67,7 +67,12 @@ struct RegInfo {
 
 extern struct RegInfo reginfo;
 
+// the debugged program's return code, once it has ended
+extern LONG returnCode;
+
 // needed to start and stop the debugged process.
+void processEntry(void);
+void programExit(void);
 __regargs void startProc(int cmdlen, void * cmdline);
 void endProc(void);
 
