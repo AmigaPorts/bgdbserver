@@ -952,7 +952,7 @@ void load(char const * progname, char const * clargs) {
 int main(int argc, char *argv[]) {
 	char * sport = 0;
 
-	Printf("bgdbserver 1.3 (c) by Stefan 'Bebbo' Franke 2018-2019\n");
+	Printf("bgdbserver 1.4 (c) by Stefan 'Bebbo' Franke 2018-2019\n");
 
 	setup();
 	atexit(unload);
