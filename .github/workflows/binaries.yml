@@ -1,0 +1,41 @@
+name: Binaries
+
+# Builds bgdbserver with the latest m68k-amigaos-gcc release, packs it for
+# Aminet as bgdbserver.lha, and uploads that and bgdbserver.readme as one
+# artifact.
+on:
+  workflow_call:
+
+jobs:
+  binaries:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # The release tarball unpacks to the prefix it was built for, under
+      # $HOME, so nothing has to be relocated.
+      - name: Download the latest toolchain
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download -R AmigaPorts/m68k-amigaos-gcc \
+            -p 'm68k-amigaos-gcc-*-x86_64-linux.tar.xz'
+          tar -xJf m68k-amigaos-gcc-*.tar.xz -C "$HOME"
+          rm m68k-amigaos-gcc-*.tar.xz
+          echo "$(echo "$HOME"/m68k-amigaos-gcc-*)/bin" >> "$GITHUB_PATH"
+
+      # The toolchain also brings the lha that packs the Aminet archive.
+      - name: Build the release
+        run: |
+          m68k-amigaos-gcc --version | head -1
+          make release
+
+      - name: Upload the release files
+        uses: actions/upload-artifact@v7
+        with:
+          name: bgdbserver
+          path: |
+            bgdbserver.lha
+            bgdbserver.readme
