@@ -6,7 +6,7 @@ V1.0: seems to be usable - going public :-)
 bgdbserver is published under GNU GENERAL PUBLIC LICENSE V3 - see COPYING
 
 # Usage
-Build the executable and copy it to your Amiga.
+Take bgdbserver from the [releases](https://github.com/AmigaPorts/bgdbserver/releases), or build it with `make`, and copy it to your Amiga.
 ## Debug a a distinct program (with optional parameters):
 
 Run

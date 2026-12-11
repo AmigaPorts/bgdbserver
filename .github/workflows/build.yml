@@ -1,0 +1,15 @@
+name: Build
+
+# The release on every push to master and to a pull request, so a tag push
+# is never the first build of it; release.yml publishes the same archive for
+# a tag.
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    uses: ./.github/workflows/binaries.yml
