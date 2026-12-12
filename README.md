@@ -6,7 +6,7 @@ V1.0: seems to be usable - going public :-)
 bgdbserver is published under GNU GENERAL PUBLIC LICENSE V3 - see COPYING
 
 # Usage
-Build the executable and copy it to your Amiga.
+Take bgdbserver from the [releases](https://github.com/AmigaPorts/bgdbserver/releases), or build it with `make`, and copy it to your Amiga.
 ## Debug a a distinct program (with optional parameters):
 
 Run
@@ -51,3 +51,8 @@ added support to break a running program using CTRL+C
 fix breaking a running program 
 ## 1.3
 ensure break is inside segment list
+## 1.4
+- answer qOffsets with the hunks' load addresses as segments: m68k-amigaos-gdb from m68k-amigaos-gcc 16.2-rc28 or later then shows global variables and data symbols at their addresses
+- set PROGDIR: of the debugged program to its own directory
+- end the debugged program through DOS when gdb kills it, detaches or exits
+- tell gdb the exit code of a program that ended on its own
